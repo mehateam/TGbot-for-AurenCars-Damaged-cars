@@ -1,10 +1,12 @@
 import os
 import logging
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from faq_data import build_faq_context
 
 logger = logging.getLogger(__name__)
 
+_client: genai.Client | None = None
 _FAQ_CONTEXT = build_faq_context()
 
 SYSTEM_PROMPT = f"""You are the official customer support assistant for Aurencars (aurencars.online), \
@@ -31,29 +33,25 @@ Now answer the customer's question below."""
 
 
 def init_gemini() -> None:
+    global _client
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise EnvironmentError("GEMINI_API_KEY environment variable is not set.")
-    genai.configure(api_key=api_key)
+    _client = genai.Client(api_key=api_key)
     logger.info("Gemini client initialised.")
-
-
-def _get_model() -> genai.GenerativeModel:
-    return genai.GenerativeModel(
-        model_name="gemini-2.5-flash-lite",
-        system_instruction=SYSTEM_PROMPT,
-        generation_config=genai.GenerationConfig(
-            temperature=0.2,
-            max_output_tokens=512,
-            top_p=0.8,
-        ),
-    )
 
 
 async def ask_gemini(user_question: str) -> str:
     try:
-        model = _get_model()
-        response = await model.generate_content_async(user_question)
+        response = await _client.aio.models.generate_content(
+            model="gemini-2.5-flash-lite",
+            contents=user_question,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0.2,
+                max_output_tokens=512,
+            ),
+        )
         return response.text.strip()
     except Exception:
         logger.exception("Gemini API error for question: %s", user_question[:80])
